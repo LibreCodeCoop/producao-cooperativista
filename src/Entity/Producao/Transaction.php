@@ -60,12 +60,12 @@ class Transaction
     private ?string $taxNumber = null;
     #[ORM\Column(nullable: true, length: 255)]
     private ?string $customerReference = null;
-    #[ORM\Column(type: Types::BIGINT)]
-    private int $contactId;
+    #[ORM\Column(nullable: true, type: Types::BIGINT)]
+    private ?int $contactId = null;
     #[ORM\Column(nullable: true, length: 255)]
     private ?string $contactReference = null;
-    #[ORM\Column]
-    private string $contactName;
+    #[ORM\Column(nullable: true)]
+    private ?string $contactName = null;
     #[ORM\Column(nullable: true)]
     private ?string $contactType = null;
     #[ORM\Column(type: Types::BIGINT)]

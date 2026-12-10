@@ -132,6 +132,7 @@ final class TransactionsDateRangeTest extends TestCase
         foreach ($payments as $payment) {
             self::assertSame('12345678000190', $payment->getCustomerReference());
             self::assertSame('2026-04', $payment->getTransactionOfMonth());
+            self::assertSame(9, $payment->getContactId());
         }
     }
 
@@ -161,6 +162,30 @@ final class TransactionsDateRangeTest extends TestCase
             'nfse' => null,
         ], new \App\Entity\Producao\Transaction(), false);
         self::assertSame('', $payment->getCustomerReference());
+    }
+
+    public function testExpenseWithoutContactRetainsNullIdentityAndAmount(): void
+    {
+        $source = $this->source($this->createStub(Dataset::class));
+        $payment = $source->fromArray([
+            'id' => 902,
+            'paid_at' => '2026-08-12T12:00:00-03:00',
+            'document_id' => null,
+            'amount' => 123.45,
+            'type' => 'expense',
+            'currency_code' => 'BRL',
+            'contact_id' => null,
+            'contact' => ['name' => null, 'reference' => null, 'type' => null, 'tax_number' => null],
+            'category_id' => 20,
+            'category' => ['name' => 'General expense', 'type' => 'expense'],
+        ], new \App\Entity\Producao\Transaction(), false, []);
+        self::assertNull($payment->getContactId());
+        self::assertNull($payment->getContactName());
+        self::assertSame('', $payment->getCustomerReference());
+        self::assertSame(123.45, $payment->getAmount());
+        self::assertSame('expense', $payment->getType());
+        self::assertSame('2026-08', $payment->getTransactionOfMonth());
+        self::assertSame(0, $payment->getArchive());
     }
 
     private function source(Dataset $dataset): Transactions

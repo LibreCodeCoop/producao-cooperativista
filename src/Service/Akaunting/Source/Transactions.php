@@ -256,9 +256,14 @@ class Transactions
         $row['category_id'] = $row['category_id'];
         $row['category_name'] = $row['category']['name'];
         $row['category_type'] = $row['category']['type'];
-        $row['contact_name'] = $row['contact']['name'];
-        $row['contact_reference'] = $row['contact']['reference'];
-        $row['contact_type'] = $row['contact']['type'];
+        // Akaunting permits standalone bank transactions without a contact.
+        // Preserve the absence of an identity instead of inventing a contact.
+        if (!array_key_exists('contact_id', $row)) {
+            $row['contact_id'] = $row['contact']['id'] ?? null;
+        }
+        $row['contact_name'] = $row['contact']['name'] ?? null;
+        $row['contact_reference'] = $row['contact']['reference'] ?? null;
+        $row['contact_type'] = $row['contact']['type'] ?? null;
         $row['customer_reference'] = $row['customer_reference'];
         $row['metadata'] = $row;
         $row['nfse'] = !empty($row['nfse']) ? (int) $row['nfse'] : null;
