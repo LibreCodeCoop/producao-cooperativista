@@ -919,16 +919,20 @@ class ProducaoCooperativista
         if (!count($list)) {
             return '';
         }
-        // header
-        $cooperado = current($list);
-        $output[] = $this->csvstr(array_keys($cooperado->getProducaoCooperativista()->getValues()->toArray()));
-        // body
+        // Discover optional columns from every member, then align values by key.
+        $columns = [];
+        $rows = [];
         foreach ($list as $cooperado) {
             $document = $cooperado->getProducaoCooperativista();
             $toCsv = $document->getValues()->toArray();
             $toCsv['document_number'] = $document->getPreviewDocumentNumber();
             $toCsv['adiantamento'] = array_reduce($toCsv['adiantamento'], fn ($c, $i) => $c + $i['amount'], 0);
-            $output[] = $this->csvstr($toCsv);
+            $columns += array_fill_keys(array_keys($toCsv), '');
+            $rows[] = $toCsv;
+        }
+        $output[] = $this->csvstr(array_keys($columns));
+        foreach ($rows as $row) {
+            $output[] = $this->csvstr(array_replace($columns, $row));
         }
         $output = implode("\n", $output);
         return $output;
