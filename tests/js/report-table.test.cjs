@@ -194,11 +194,11 @@ test('source-only details preserve every financial label while avoiding made-up 
             percentual_trabalhado:33.33,total_cliente:3}]),
         base_producao:null,bruto:null,liquido:null,
     },{sourceOnly:true});
-    for (const label of ['Base da produção','Auxílio','FRRA','Bruto','INSS','Base IRPF',
-        'IRPF','Desconto líquido','Adiantamentos','Líquido']) {
+    for (const label of ['Base da produção','Auxílio','FRRA mensal','FRRA liberado','Bruto','Base tributável','INSS','Base IRPF',
+        'IRPF','Desconto líquido','Adiantamentos','Capital social','Líquido']) {
         assert.match(html,new RegExp(label));
     }
-    assert.equal((html.match(/A apurar/g)||[]).length,10);
+    assert.equal((html.match(/A apurar/g)||[]).length,13);
     assert.match(html,/Participação nas horas/);
     assert.match(html,/Valores a apurar não são zero/);
 });

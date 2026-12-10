@@ -398,7 +398,7 @@ abstract class ADocument
         $existing = $response['data'] ?? null;
         if (!is_array($existing)
             || (int) ($existing['id'] ?? 0) !== $this->getId()
-            || ($existing['document_number'] ?? null) !== $this->getDocumentNumber()) {
+            || ($existing['document_number'] ?? null) !== $this->expectedRemoteDocumentNumber()) {
             throw new \RuntimeException(
                 'Identificação remota do documento divergente da referência local. A atualização foi bloqueada.'
             );
@@ -410,6 +410,17 @@ abstract class ADocument
             );
         }
         $this->assertSameDocumentIdentity($existing);
+        $this->assertRemoteUpdatePolicy($existing);
+    }
+
+    protected function expectedRemoteDocumentNumber(): string
+    {
+        return $this->getDocumentNumber();
+    }
+
+    /** @param array<string, mixed> $existing */
+    protected function assertRemoteUpdatePolicy(array $existing): void
+    {
         $this->assertProtectedProductionDocument($existing);
     }
 

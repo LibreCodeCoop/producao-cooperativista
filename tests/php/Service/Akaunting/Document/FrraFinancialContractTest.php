@@ -90,6 +90,10 @@ final class FrraFinancialContractTest extends KernelTestCase
     {
         $requests = [];
         $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$requests): MockResponse {
+            if ($method === 'GET') {
+                self::assertSame('/api/documents', parse_url($url, PHP_URL_PATH));
+                return new MockResponse(json_encode(['data' => []], JSON_THROW_ON_ERROR));
+            }
             self::assertSame('POST', $method);
             self::assertSame('https://accounting.example.test/api/documents?include_field_studio=1', $url);
             $body = $options['body'];
@@ -252,6 +256,9 @@ final class FrraFinancialContractTest extends KernelTestCase
         $methods = [];
         $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$remote, &$methods): MockResponse {
             self::assertStringStartsWith('https://accounting.example.test/api/documents', $url);
+            if ($method === 'GET' && parse_url($url, PHP_URL_PATH) === '/api/documents') {
+                return new MockResponse(json_encode(['data' => []], JSON_THROW_ON_ERROR));
+            }
             $methods[] = $method;
             if ($method === 'GET') {
                 self::assertIsArray($remote, 'The draft must exist before readback.');
@@ -332,25 +339,182 @@ final class FrraFinancialContractTest extends KernelTestCase
         self::assertCount(2, array_unique(array_column($items, 'description')));
     }
 
-    /** @return array<string, array{string, string}> */
+    /** @return array<string, array{string, string, string}> */
     public static function workPeriods(): array
     {
         return [
-            'January' => ['2026-01-01', 'PDC_' . self::CPF . '-2026-02'],
-            'September' => ['2026-09-01', 'PDC_' . self::CPF . '-2026-10'],
-            'November' => ['2026-11-01', 'PDC_' . self::CPF . '-2026-12'],
+            'January' => ['2026-01-01', 'PDC_' . self::CPF . '-2026-02', '2026-12'],
+            'September' => ['2026-09-01', 'PDC_' . self::CPF . '-2026-10', '2026-12'],
+            'October' => ['2026-10-01', 'PDC_' . self::CPF . '-2026-11', '2026-12'],
+            'November' => ['2026-11-01', 'PDC_' . self::CPF . '-2026-12', '2027-12'],
         ];
     }
 
     #[DataProvider('workPeriods')]
-    public function testProductionNumberNeverCollidesWithAnnualFrra(string $start, string $expectedProduction): void
+    public function testProductionNumberNeverCollidesWithAnnualFrra(string $start, string $expectedProduction, string $annualMonth): void
     {
         $member = $this->member(new Request(new NullLogger(), new MockHttpClient()));
         $dates = static::getContainer()->get(Dates::class);
         $dates->setInicio(new DateTime($start));
         $dates->setEvaluationTime(new DateTime('2026-08-15'));
         self::assertSame($expectedProduction, $member->getProducaoCooperativista()->getPreviewDocumentNumber());
-        self::assertSame(self::ANNUAL_FRRA_NUMBER, $member->getFrra()->getPreviewDocumentNumber());
+        self::assertSame('FRRA_' . self::CPF . '-' . $annualMonth, $member->getFrra()->getPreviewDocumentNumber());
         self::assertNotSame($member->getProducaoCooperativista()->getPreviewDocumentNumber(), $member->getFrra()->getPreviewDocumentNumber());
     }
+
+    public function testAnnualClosureUpdatesOriginalIdAndNeverCreatesSecondProductionBill(): void
+    {
+        $closing = 'PDC_' . self::CPF . '-2026-11';
+        $reserve = [
+            'id' => 994902,
+            'company_id' => 1,
+            'type' => 'bill',
+            'document_number' => self::ANNUAL_FRRA_NUMBER,
+            'category_id' => (int) getenv('AKAUNTING_FRRA_CATEGORY_ID'),
+            'contact_id' => 100,
+            'contact_name' => 'Cooperado fictício de teste',
+            'contact_tax_number' => self::CPF,
+            'currency_code' => 'BRL',
+            'currency_rate' => 1,
+            'status' => 'draft',
+            'amount' => 3500.0,
+            'issued_at' => '2026-01-10T00:00:00',
+            'due_at' => '2026-12-08T00:00:00',
+            'notes' => 'Critério competência FRRA: financeira',
+            'transactions' => ['data' => []],
+            'items' => ['data' => [
+                ['id' => 994920, 'item_id' => 27, 'name' => 'FRRA', 'description' => 'Referente ao ano/mês: 2026-08', 'price' => 1500.0, 'total' => 1500.0, 'quantity' => 1],
+                ['id' => 994921, 'item_id' => 27, 'name' => 'FRRA', 'description' => 'Referente ao ano/mês: 2026-09', 'price' => 2000.0, 'total' => 2000.0, 'quantity' => 1],
+            ]],
+            'category' => ['name' => 'FRRA', 'type' => 'expense'],
+            'contact' => ['name' => 'Cooperado fictício de teste', 'type' => 'vendor', 'reference' => null, 'tax_number' => self::CPF],
+        ];
+        $source = new \App\Entity\Producao\Invoice();
+        $source->fromArray([
+            'id' => 994902, 'type' => 'bill', 'document_number' => self::ANNUAL_FRRA_NUMBER,
+            'category_id' => (int) getenv('AKAUNTING_FRRA_CATEGORY_ID'),
+            'category_name' => 'FRRA', 'category_type' => 'expense',
+            'contact_id' => 100, 'contact_name' => $reserve['contact_name'],
+            'contact_type' => 'vendor', 'tax_number' => self::CPF,
+            'currency_code' => 'BRL', 'amount' => 3500.0,
+            'issued_at' => '2026-01-10 00:00:00', 'due_at' => '2026-12-08 00:00:00',
+            'transaction_of_month' => '2026-12', 'archive' => 0, 'metadata' => $reserve,
+        ]);
+        $this->em->getConnection()->executeStatement('DELETE FROM invoices WHERE id IN (994902, 994904)');
+        $this->em->persist($source);
+        $this->em->flush();
+
+        $writes = [];
+        $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$reserve, &$writes, $closing): MockResponse {
+            $path = parse_url($url, PHP_URL_PATH);
+            if ($method === 'GET') {
+                if ($path === '/api/documents/994902') {
+                    return new MockResponse(json_encode(['data' => $reserve], JSON_THROW_ON_ERROR));
+                }
+                if ($path === '/api/documents') {
+                    parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+                    $matches = str_contains((string) ($query['search'] ?? ''), $reserve['document_number']) ? [$reserve] : [];
+                    return new MockResponse(json_encode(['data' => $matches], JSON_THROW_ON_ERROR));
+                }
+                self::assertSame('/api/contacts/20', $path);
+                return new MockResponse(json_encode(['data' => [
+                    'id' => 20, 'company_id' => 1, 'type' => 'vendor',
+                    'name' => 'Fornecedor de tributos fictício', 'tax_number' => '12345678000190',
+                    'currency_code' => 'BRL',
+                ]], JSON_THROW_ON_ERROR));
+            }
+
+            $body = $options['body'];
+            if (is_string($body)) {
+                parse_str($body, $body);
+            }
+            self::assertIsArray($body);
+            $writes[] = [$method, $path, $body];
+            $production = $path === '/api/documents/994902';
+            if ($production) {
+                self::assertSame('PATCH', $method);
+                self::assertSame($closing, $body['document_number']);
+                self::assertSame((int) getenv('AKAUNTING_PRODUCAO_COOPERATIVISTA_CATEGORY_ID'), (int) $body['category_id']);
+            } else {
+                self::assertSame('POST', $method);
+                self::assertStringStartsWith('INSS_IRRF_', $body['document_number']);
+            }
+            $items = array_values(array_map(static fn (array $item, int $index): array => [
+                ...$item, 'id' => (int) ($item['id'] ?? (994930 + $index)),
+                'item_id' => (int) $item['item_id'], 'price' => (float) $item['price'],
+                'quantity' => (int) $item['quantity'], 'total' => (float) $item['price'] * (int) $item['quantity'],
+            ], $body['items'], array_keys($body['items'])));
+            $response = [
+                ...$body, 'id' => $production ? 994902 : 994904,
+                'company_id' => 1, 'status' => 'draft',
+                'amount' => array_sum(array_column($items, 'total')),
+                'items' => ['data' => $items],
+                'transactions' => ['data' => []],
+                'category' => ['name' => $production ? 'Produção cooperativista' : 'Tributos', 'type' => 'expense'],
+                'contact' => ['name' => $body['contact_name'], 'type' => 'vendor', 'reference' => null, 'tax_number' => $body['contact_tax_number']],
+                'field_studio' => FieldStudioResponse::fromRequest($body),
+            ];
+            if ($production) {
+                $reserve = $response;
+            }
+            return new MockResponse(json_encode(['data' => $response], JSON_THROW_ON_ERROR), ['http_code' => $production ? 200 : 201]);
+        });
+        try {
+            $member = $this->member(new Request(new NullLogger(), $http));
+            $dates = static::getContainer()->get(Dates::class);
+            $dates->setInicio(new DateTime('2026-10-01'));
+            $dates->setEvaluationTime(new DateTime('2026-12-10'));
+            $production = $member->getProducaoCooperativista();
+            $values = $production->getValues();
+            $values->setBaseProducao(12000.0);
+            $production->applyAnnualFrra();
+            self::assertSame([], $writes);
+            self::assertEqualsWithDelta(4500.0, $values->toArray()['frra_pagamento'], 0.001);
+            self::assertEqualsWithDelta(2400.0, $values->getAuxilio(), 0.001);
+            $previewNet = $values->getLiquido();
+
+            $production->save();
+            self::assertCount(2, $writes);
+            self::assertSame('PATCH', $writes[0][0]);
+            self::assertSame('/api/documents/994902', $writes[0][1]);
+            $reserves = array_values(array_filter($reserve['items']['data'], static fn (array $item): bool => $item['name'] === 'FRRA'));
+            self::assertCount(3, $reserves);
+            self::assertSame([994920, 994921], array_slice(array_column($reserves, 'id'), 0, 2));
+            self::assertEqualsWithDelta(4500.0, array_sum(array_column($reserves, 'total')), 0.001);
+            self::assertEqualsWithDelta($previewNet, $reserve['amount'], 0.001);
+            self::assertSame($closing, $this->em->getConnection()->fetchOne('SELECT document_number FROM invoices WHERE id = 994902'));
+
+            // A new calculation may reconcile an already consolidated draft but
+            // must never create a second production obligation.
+            $retry = $this->member(new Request(new NullLogger(), $http));
+            $dates->setInicio(new DateTime('2026-10-01'));
+            $dates->setEvaluationTime(new DateTime('2026-12-10'));
+            $retryProduction = $retry->getProducaoCooperativista();
+            $retryProduction->getValues()->setBaseProducao(12000.0);
+            $retryProduction->applyAnnualFrra();
+            self::assertEqualsWithDelta($previewNet, $retryProduction->getValues()->getLiquido(), 0.001);
+            $this->expectException(\DomainException::class);
+            $retryProduction->save();
+        } finally {
+            self::assertCount(2, $writes);
+            $this->em->getConnection()->executeStatement('DELETE FROM invoices WHERE id IN (994902, 994904)');
+        }
+    }
+
+    public function testMonthlyReserveCannotBeRecreatedAfterRemoteAnnualClosing(): void
+    {
+        $http = new MockHttpClient(static function (string $method, string $url): MockResponse {
+            self::assertSame('GET', $method);
+            self::assertSame('/api/documents', parse_url($url, PHP_URL_PATH));
+            return new MockResponse(json_encode(['data' => [
+                ['id' => 994990, 'document_number' => 'PDC_' . self::CPF . '-2026-11'],
+            ]], JSON_THROW_ON_ERROR));
+        });
+        $member = $this->member(new Request(new NullLogger(), $http));
+        $member->getFrra()->getValues()->setFrra(500.0)->setUpdated();
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('fechamento anual já existe no Akaunting');
+        $member->getFrra()->save();
+    }
+
 }

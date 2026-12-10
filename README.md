@@ -141,6 +141,23 @@ Available commands:
   get:users                          Get users
 ```
 
+## Fechamento anual do FRRA
+
+Para cooperados pessoa física, as parcelas de reserva são acumuladas no
+documento anual de FRRA, com uma linha por competência financeira. A última
+produção com pagamento programado para o mês anual configurado incorpora a
+reserva atual e reaproveita o ID do documento acumulador como PDC. O bruto
+tributável inclui o FRRA liberado após compensações; o rateio, o auxílio e a
+reserva mensal não são recalculados sobre esse valor.
+
+A prévia lê o documento importado. A publicação verifica novamente o ID,
+a identidade do cooperado, o estado, a ausência de pagamentos e os itens
+do documento original. Se a PDC já foi consolidada, ela pode ser conferida,
+mas não republicada. Se existem dois documentos, itens sem competência ou
+uma convenção de competência antiga não conciliada, a publicação deve ser
+bloqueada até revisão financeira. A rotina mensal não recria uma reserva
+depois que a PDC anual foi consolidada.
+
 ## Rotina de conferência mensal
 
 1. **Conferir as origens**: fechamento das horas no Kimai, campos cadastrais no Profile Fields, identificação dos cooperados, pagamentos de clientes, notas, custos e categorias corretas no Akaunting. Campos livres como `Transação do mês`, `Arquivar: sim` e descontos fixos exigem conferência humana. Não use essas marcações para contornar uma diferença não investigada.

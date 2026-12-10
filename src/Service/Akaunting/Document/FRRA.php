@@ -36,7 +36,7 @@ class FRRA extends ProducaoCooperativista
     #[\Override]
     protected function financialMonth(): string
     {
-        return $this->dates->getPrevisaoPagamentoFrra()->format('Y-m');
+        return $this->dates->getAnnualFrraDueAtForWork()->format('Y-m');
     }
 
     protected function setUp(): self
@@ -45,7 +45,7 @@ class FRRA extends ProducaoCooperativista
         try {
             $this->getDueAt();
         } catch (UnexpectedValueException) {
-            $this->changeDueAt($this->dates->getPrevisaoPagamentoFrra());
+            $this->changeDueAt($this->dates->getAnnualFrraDueAtForWork());
         }
         return parent::setUp();
     }
@@ -58,7 +58,7 @@ class FRRA extends ProducaoCooperativista
                 $this->whoami . '_' .
                 $cooperado->getTaxNumber() .
                 '-' .
-                $this->dates->getPrevisaoPagamentoFrra()->format('Y-m')
+                $this->dates->getAnnualFrraDueAtForWork()->format('Y-m')
             );
         }
         return $this->documentNumber;
@@ -66,6 +66,34 @@ class FRRA extends ProducaoCooperativista
 
     public function save(): self
     {
+        if ($this->dates->isAnnualFrraSettlement()) {
+            throw new \DomainException('Na última folha do exercício, o FRRA deve integrar a produção.');
+        }
+        $closingNumber = 'PDC_' . $this->getCooperado()->getTaxNumber() . '-'
+            . (clone $this->dates->getAnnualFrraDueAtForWork())->modify('first day of previous month')->format('Y-m');
+        $settled = $this->entityManager->getConnection()->fetchOne(
+            'SELECT id FROM invoices WHERE document_number = ?',
+            [$closingNumber],
+        );
+        if ($settled) {
+            throw new \DomainException('A fatura de fechamento anual já existe. Não será criada outra reserva anual.');
+        }
+        // A stale import must not recreate an annual reserve already promoted
+        // to the closing PDC in the remote ledger.
+        $response = $this->request->send(
+            endpoint: '/api/documents',
+            query: ['search' => 'type:bill ' . $closingNumber],
+            method: 'GET',
+        );
+        $this->request->handleError($response);
+        if (!is_array($response['data'] ?? null)) {
+            throw new \DomainException('Não foi possível verificar o fechamento anual no Akaunting.');
+        }
+        foreach ($response['data'] as $row) {
+            if (($row['document_number'] ?? '') === $closingNumber) {
+                throw new \DomainException('A fatura de fechamento anual já existe no Akaunting. Reimporte os dados.');
+            }
+        }
         $this->coletaInvoiceNaoPago();
         if ($this->getId()) {
             $this->update();
@@ -77,7 +105,10 @@ class FRRA extends ProducaoCooperativista
 
     private function update(): self
     {
-        $description = sprintf('Referente ao ano/mês: %s', $this->dates->getInicio()->format('Y-m'));
+        if ($this->getItems() !== [] && ($this->notes['Critério competência FRRA'] ?? '') !== 'financeira') {
+            throw new \DomainException('Reserva anual anterior à padronização de competência. Confira as parcelas antes de atualizar.');
+        }
+        $description = sprintf('Referente ao ano/mês: %s', $this->dates->getInicioProximoMes()->format('Y-m'));
 
         $values = $this->getValues();
         $currentFrra = $values->getFrra();
@@ -106,7 +137,8 @@ class FRRA extends ProducaoCooperativista
             ->setIssuedAt($this->dates->getDataProcessamento()->format('Y-m-d H:i:s'))
             ->setCurrencyCode('BRL')
             ->setNote('Dia útil padrão de pagamento', sprintf('%sº', $this->dates->getPagamentoNoDiaUtil()))
-            ->setNote('Previsão de pagamento no dia', $this->dates->getPrevisaoPagamentoFrra()->format('Y-m-d'))
+            ->setNote('Previsão de pagamento no dia', $this->dates->getAnnualFrraDueAtForWork()->format('Y-m-d'))
+            ->setNote('Critério competência FRRA', 'financeira')
             ->setNote('Base de cálculo', $this->numberFormatter->format($values->getBaseProducao()))
             ->setContactId($cooperado->getAkauntingContactId())
             ->setContactName($cooperado->getName())
@@ -114,10 +146,9 @@ class FRRA extends ProducaoCooperativista
             ->setItem(
                 code: 'frra',
                 name: 'FRRA',
-                description: sprintf('Referente ao ano/mês: %s', $this->dates->getInicio()->format('Y-m')),
+                description: sprintf('Referente ao ano/mês: %s', $this->dates->getInicioProximoMes()->format('Y-m')),
                 price: $values->getFrra()
-            )
-            ->setTaxes();
+            );
         $this->beforeSave();
         $this->persistDocument();
         return $this;
@@ -127,7 +158,7 @@ class FRRA extends ProducaoCooperativista
     {
         // Apenas aplica FRRA sob bruto de produção na Produção Cooperativista
         // paga em dezembro.
-        if ($this->dates->getPrevisaoPagamentoFrra()->format('Y-m-d') !== $this->dates->hoje()->format('Y-m-d')) {
+        if ($this->dates->getAnnualFrraDueAtForWork()->format('Y-m-d') !== $this->dates->hoje()->format('Y-m-d')) {
             $this->getValues()->setFrra(0);
         }
         return $this;

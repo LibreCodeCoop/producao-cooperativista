@@ -114,6 +114,27 @@ class Dates
         $this->calculaPrevisaoPagamentoFrra();
     }
 
+    /**
+     * The annual reserve follows the scheduled payout of the work month,
+     * not the day on which a historical calculation happens to be run.
+     */
+    public function getAnnualFrraDueAtForWork(): DateTime
+    {
+        $scheduled = (clone $this->getInicioProximoMes())->modify('first day of next month');
+        $year = (int) $scheduled->format('Y');
+        if ((int) $scheduled->format('n') > $this->pagamentoFrraMesPadrao) {
+            ++$year;
+        }
+        $date = new DateTime(sprintf('%04d-%02d-01', $year, $this->pagamentoFrraMesPadrao));
+        return Carbon::parse($date)->addBusinessDays($this->pagamentoNoDiaUtil);
+    }
+
+    public function isAnnualFrraSettlement(): bool
+    {
+        $scheduled = (clone $this->getInicioProximoMes())->modify('first day of next month');
+        return (int) $scheduled->format('n') === $this->pagamentoFrraMesPadrao;
+    }
+
     public function getDataPagamento(): DateTime
     {
         try {
