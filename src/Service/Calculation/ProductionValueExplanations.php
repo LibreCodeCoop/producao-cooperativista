@@ -28,6 +28,11 @@ final class ProductionValueExplanations
         $pf = strlen((string) ($values['tax_number'] ?? '')) === 11;
         $base = (float) ($values['base_producao'] ?? 0);
         $gross = (float) ($values['bruto'] ?? 0);
+        $annualFrra = (float) ($values['frra_pagamento'] ?? 0);
+        $capital = (float) ($values['capital_social'] ?? 0);
+        $taxableGross = (float) ($values['base_tributavel'] ?? $gross);
+        $year = (int) ($values['ano_tributario'] ?? $year);
+        $month = (int) ($values['mes_tributario'] ?? $month);
         $aux = (float) ($values['auxilio'] ?? 0);
         $frra = (float) ($values['frra'] ?? 0);
         $inss = (float) ($values['inss'] ?? 0);
@@ -54,8 +59,24 @@ final class ProductionValueExplanations
                 'Para cooperado pessoa física: reserva equivalente a 1/12 da base de produção '
                 . '(' . $money($base) . ' ÷ 12), arredondada em centavos. '
                 . 'Valor apurado: ' . $money($frra)
-                . '. O pagamento do FRRA é tratado separadamente, conforme o processamento do período.',
+                . ($annualFrra !== 0.0
+                    ? '. FRRA liberado nesta folha, após compensações: ' . $money($annualFrra) . '.'
+                    : '. A reserva será liberada na última folha do exercício.'),
             ) : $entry('Não aplicável à PJ', 'A reserva FRRA mensal é calculada para cooperados pessoa física.'),
+            'frra_pagamento' => $entry(
+                'FRRA liberado no fechamento anual',
+                'Soma das parcelas do documento acumulador, incluindo a reserva atual e as compensações homologadas: '
+                . $money($annualFrra) . '.',
+            ),
+            'base_tributavel' => $entry(
+                'Remuneração tributável',
+                'Bruto da produção ' . $money($gross) . ' + FRRA liberado '
+                . $money($annualFrra) . ' = ' . $money($taxableGross) . '.',
+            ),
+            'capital_social' => $entry(
+                'Integralização de capital',
+                'Desconto financeiro de capital social previsto no documento: ' . $money($capital) . '.',
+            ),
             'bruto' => $pf ? $entry(
                 'Base menos auxílio e FRRA',
                 $money($base) . ' − ' . $money($aux) . ' − ' . $money($frra)
@@ -105,27 +126,27 @@ final class ProductionValueExplanations
         }
 
         try {
-            $inssExpected = new INSS($year)->calcula($gross);
+            $inssExpected = new INSS($year)->calcula($taxableGross);
             $inssDiffers = abs($inssExpected - $inss) > 0.011;
             $items['inss'] = $entry(
-                $inssDiffers ? 'INSS precisa de conferência' : 'INSS sobre o bruto',
-                'O motor Impostos calcula 20% sobre o bruto de produção, limitado pelo teto anual do INSS '
-                . '(' . $year . '). Bruto: ' . $money($gross) . '; INSS apurado: ' . $money($inss)
+                $inssDiffers ? 'INSS precisa de conferência' : 'INSS sobre a remuneração tributável',
+                'O motor Impostos calcula 20% sobre produção e FRRA liberado após compensações, '
+                . 'limitado pelo teto previdenciário de ' . $year . '. Base: ' . $money($taxableGross) . '; INSS apurado: ' . $money($inss)
                 . ($inssDiffers ? '; recálculo de referência: ' . $money($inssExpected)
                     . '. Valores diferentes: confira a apuração.' : '.'),
                 $inssDiffers,
             );
 
             $calculator = new IRPF($year, $month);
-            $expectedBase = $calculator->calculaBase($gross, $inss, $dependents);
+            $expectedBase = $calculator->calculaBase($taxableGross, $inss, $dependents);
             $deductionType = $calculator->getTipoDeducao();
-            $deduction = max(0.0, $gross - $expectedBase);
+            $deduction = max(0.0, $taxableGross - $expectedBase);
             $expectedTax = $calculator->calcula($expectedBase, $dependents);
             $baseDiffers = abs($expectedBase - $taxBase) > 0.011;
             $taxDiffers = abs($expectedTax - $irpf) > 0.011;
             $items['base_irpf'] = $entry(
                 $baseDiffers ? 'Base do IRPF precisa de conferência' : 'Bruto menos dedução mais favorável',
-                'Bruto tributável: ' . $money($gross)
+                'Bruto tributável: ' . $money($taxableGross)
                 . '; INSS: ' . $money($inss)
                 . '; dependentes: ' . $dependents
                 . '; dedução escolhida pelo motor: ' . ($deductionType === 'simplificada' ? 'simplificada' : 'legal')
@@ -176,8 +197,9 @@ final class ProductionValueExplanations
 
         $items['liquido'] = $entry(
             'Composição do líquido',
-            'Líquido = bruto − descontos líquidos − adiantamentos − INSS − IRPF + auxílio. '
-            . 'Valor apurado: ' . $money((float) ($values['liquido'] ?? 0)) . '.',
+            'Líquido = bruto + FRRA liberado (' . $money($annualFrra)
+            . ') − descontos líquidos − adiantamentos − INSS − IRPF + auxílio − capital social ('
+            . $money($capital) . '). Valor apurado: ' . $money((float) ($values['liquido'] ?? 0)) . '.',
         );
         return $items;
     }

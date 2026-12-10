@@ -106,7 +106,7 @@ final readonly class LibreCodeAkauntingPublisher implements ProductionPublisher
             if (strlen($member->getTaxNumber()) > 11) {
                 continue;
             }
-            if ($this->dates->getDataPagamento()->format('m') === '12') {
+            if ($this->dates->isAnnualFrraSettlement()) {
                 continue;
             }
             $frra = $member->getFrra();

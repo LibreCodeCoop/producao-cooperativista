@@ -53,7 +53,10 @@ test('financial composition distinguishes source-only, missing and legitimate ze
     assert.deepEqual(facts.map(row => row.value), [0,5,250]);
     assert.equal(facts.at(-1).explanation.detail, 'Líquido conferido');
     const raw = financialFacts(record, true);
-    assert.equal(raw.length, 10);
+    assert.equal(raw.length, 13);
+    assert.ok(raw.some(row => row.key === 'frra_pagamento'));
+    assert.ok(raw.some(row => row.key === 'base_tributavel'));
+    assert.ok(raw.some(row => row.key === 'capital_social'));
     assert.ok(raw.every(row => row.value === null && row.explanation === null));
     assert.match(productionDetails(record, {sourceOnly:true}), /A apurar/);
 });

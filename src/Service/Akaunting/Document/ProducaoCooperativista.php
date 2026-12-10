@@ -52,6 +52,211 @@ class ProducaoCooperativista extends ADocument
      */
     private array $liquidDiscounts = [];
 
+    /** @var array<string,mixed>|null */
+    private ?array $annualSource = null;
+    private bool $annualSourceIsProduction = false;
+    /** @var list<array<string,mixed>> */
+    private array $annualFrraItems = [];
+    private bool $annualSourceLoaded = false;
+
+    private function isAnnualSettlement(): bool
+    {
+        return $this->whoami === 'PDC'
+            && strlen($this->getCooperado()->getTaxNumber()) === 11
+            && $this->dates->isAnnualFrraSettlement();
+    }
+
+    private function annualSourceNumber(): string
+    {
+        return 'FRRA_' . $this->getCooperado()->getTaxNumber() . '-'
+            . $this->dates->getAnnualFrraDueAtForWork()->format('Y-m');
+    }
+
+    /** Preview reads staging only; publication checks the remote state again. */
+    private function loadAnnualSource(): void
+    {
+        if ($this->annualSourceLoaded) {
+            return;
+        }
+        $rows = $this->entityManager->getConnection()->fetchAllAssociative(
+            'SELECT id, document_number, type, category_id, contact_id, tax_number, currency_code, archive, metadata '
+            . 'FROM invoices WHERE document_number IN (?, ?)',
+            [$this->annualSourceNumber(), $this->getDocumentNumber()],
+        );
+        if (count($rows) > 1) {
+            throw new \DomainException('Há fatura anual e PDC simultâneas. Concilie antes do fechamento.');
+        }
+        if ($rows === []) {
+            $this->annualSourceLoaded = true;
+            return;
+        }
+        $row = $rows[0];
+        $data = json_decode((string) $row['metadata'], true, flags: JSON_THROW_ON_ERROR);
+        $production = $row['document_number'] === $this->getDocumentNumber();
+        $category = (int) getenv($production
+            ? 'AKAUNTING_PRODUCAO_COOPERATIVISTA_CATEGORY_ID'
+            : 'AKAUNTING_FRRA_CATEGORY_ID');
+        if ($row['type'] !== 'bill' || (int) $row['category_id'] !== $category
+            || (int) $row['contact_id'] !== $this->getCooperado()->getAkauntingContactId()
+            || $row['tax_number'] !== $this->getCooperado()->getTaxNumber()
+            || $row['currency_code'] !== 'BRL' || (int) $row['archive'] !== 0
+            || (int) ($data['company_id'] ?? 0) !== (int) getenv('AKAUNTING_COMPANY_ID')
+            || !is_array($data['items']['data'] ?? null)
+            || (!$production && ($data['status'] ?? '') !== 'draft')
+            || ($production && !in_array($data['status'] ?? '', ['draft', 'sent', 'paid', 'partial', 'unpaid', 'overdue'], true))) {
+            throw new \DomainException('Fatura de FRRA/PDC não corresponde à identidade ou ao estado esperado.');
+        }
+        if (!$production && !str_contains((string) ($data['notes'] ?? ''), 'Critério competência FRRA: financeira')) {
+            throw new \DomainException('A competência dos itens da reserva anual precisa ser conciliada antes do fechamento.');
+        }
+        if ($production && !str_contains((string) ($data['notes'] ?? ''), 'Produção realizada no mês: '
+            . $this->dates->getInicio()->format('Y-m'))) {
+            throw new \DomainException('A PDC existente não identifica o mês trabalhado.');
+        }
+        $this->annualSource = $data;
+        $this->annualSourceIsProduction = $production;
+        $this->annualSourceLoaded = true;
+        $this->setId((int) $row['id']);
+    }
+
+    /**
+     * Release the reserve into the existing calculation without increasing
+     * the economic allocation, monthly reserve or auxílio.
+     */
+    public function applyAnnualFrra(): void
+    {
+        if (!$this->isAnnualSettlement()) {
+            return;
+        }
+        $this->loadAnnualSource();
+        $values = $this->getValues();
+        $source = $this->annualSource['items']['data'] ?? [];
+        $prepared = AnnualFrraSettlement::prepare(
+            $source,
+            $this->getItemId('frra'),
+            $this->dates->getInicioProximoMes()->format('Y-m'),
+            $values->getFrra(),
+        );
+        $this->annualFrraItems = $prepared['items'];
+        $capital = 0;
+        if ($this->annualSourceIsProduction) {
+            // A consolidated PDC is evidence of approved manual deductions.
+            // Use them for reconciliation, but never overwrite this document.
+            $discounts = 0;
+            $advances = [];
+            foreach ($source as $item) {
+                if (AnnualFrraSettlement::isReserve($item, $this->getItemId('frra'))
+                    || AnnualFrraSettlement::isCompensation($item)) {
+                    continue;
+                }
+                $id = (int) $item['item_id'];
+                $cents = \App\Service\Calculation\DecimalAllocation::cents($item['total']);
+                if (in_array($id, [$this->getItemId('bruto'), $this->getItemId('Auxílio'),
+                    $this->getItemId('INSS'), $this->getItemId('IRRF')], true)) {
+                    continue;
+                }
+                if ($cents >= 0) {
+                    throw new \DomainException('Item positivo adicional na PDC anual exige conferência.');
+                }
+                if ($id === (int) getenv('AKAUNTING_CAPITAL_SOCIAL_ITEM_ID')) {
+                    $capital -= $cents;
+                    continue;
+                }
+                $name = (string) ($item['name'] ?? '');
+                if ($name === 'Adiantamento' || str_starts_with($name, 'Amortização de adiantamento')
+                    || str_starts_with($name, 'Amortização parcial de adiantamento')) {
+                    $advances[] = [
+                        'amount' => -$cents / 100,
+                        'document_number' => (string) ($this->annualSource['document_number'] ?? ''),
+                        'due_at' => $this->getDueAt()->format('Y-m-d'),
+                    ];
+                    continue;
+                }
+                if ($id !== $this->getItemId('desconto')) {
+                    throw new \DomainException('Desconto não classificado na PDC anual.');
+                }
+                $discounts -= $cents;
+            }
+            $values->setAdiantamento($advances)->setLiquidDiscount($discounts / 100);
+        } else {
+            foreach ($source as $item) {
+                if (!AnnualFrraSettlement::isReserve($item, $this->getItemId('frra'))
+                    && !AnnualFrraSettlement::isCompensation($item)) {
+                    throw new \DomainException('Fatura anual contém outros itens; confira antes de reaproveitá-la.');
+                }
+            }
+        }
+        $values->applyAnnualFrra(
+            $prepared['cents'] / 100,
+            $capital / 100,
+            $this->annualSourceIsProduction
+                ? new DateTime((string) $this->annualSource['due_at'])
+                : $this->dates->getDataPagamento(),
+            hash('sha256', json_encode([
+                $this->annualSource['id'] ?? null,
+                $this->annualSource['status'] ?? null,
+                AnnualFrraSettlement::revision($source),
+            ], JSON_THROW_ON_ERROR)),
+        );
+    }
+
+    #[\Override]
+    protected function expectedRemoteDocumentNumber(): string
+    {
+        return $this->isAnnualSettlement() && $this->annualSource !== null && !$this->annualSourceIsProduction
+            ? $this->annualSourceNumber()
+            : parent::expectedRemoteDocumentNumber();
+    }
+
+    #[\Override]
+    protected function assertRemoteUpdatePolicy(array $existing): void
+    {
+        if (!$this->isAnnualSettlement()) {
+            parent::assertRemoteUpdatePolicy($existing);
+            return;
+        }
+        if ($this->annualSource === null || $this->annualSourceIsProduction
+            || ($existing['status'] ?? '') !== 'draft'
+            || (int) ($existing['category_id'] ?? 0) !== (int) getenv('AKAUNTING_FRRA_CATEGORY_ID')
+            || (string) ($existing['due_at'] ?? '') !== (string) ($this->annualSource['due_at'] ?? '')
+            || ($existing['contact_tax_number'] ?? '') !== $this->getCooperado()->getTaxNumber()
+            || ($existing['currency_code'] ?? '') !== 'BRL'
+            || !is_array($existing['transactions']['data'] ?? null)
+            || $existing['transactions']['data'] !== []
+            || !is_array($existing['items']['data'] ?? null)
+            || AnnualFrraSettlement::revision($existing['items']['data'])
+                !== AnnualFrraSettlement::revision($this->annualSource['items']['data'])
+            || (string) ($existing['notes'] ?? '') !== (string) ($this->annualSource['notes'] ?? '')) {
+            throw new \DomainException('A fatura anual mudou ou não pode ser reaproveitada. Reimporte e confira.');
+        }
+    }
+
+    /** Do not create another obligation when imported data is stale. */
+    private function assertAnnualRemoteTarget(): void
+    {
+        foreach ([$this->annualSourceNumber(), $this->getDocumentNumber()] as $number) {
+            $result = $this->request->send(
+                endpoint: '/api/documents',
+                query: ['search' => 'type:bill ' . $number],
+                method: 'GET',
+            );
+            $this->request->handleError($result);
+            if (!is_array($result['data'] ?? null)) {
+                throw new \DomainException('Não foi possível verificar a existência da fatura anual.');
+            }
+            $matches = array_values(array_filter($result['data'], static fn (array $row): bool =>
+                ($row['document_number'] ?? '') === $number));
+            if ($number === $this->annualSourceNumber() && $this->annualSource !== null) {
+                if (count($matches) !== 1 || (int) $matches[0]['id'] !== $this->getId()) {
+                    throw new \DomainException('A fatura anual diverge da importação.');
+                }
+            } elseif ($matches !== []) {
+                throw new \DomainException('Já existe documento de fechamento. Reimporte e concilie.');
+            }
+        }
+    }
+
+
     #[\Override]
     protected function financialMonth(): string
     {
@@ -65,7 +270,29 @@ class ProducaoCooperativista extends ADocument
 
     public function save(): self
     {
-        $this->somaItensExtras();
+        if ($this->isAnnualSettlement()) {
+            $this->applyAnnualFrra();
+            if ($this->annualSourceIsProduction) {
+                throw new \DomainException('A produção anual já está consolidada. Confira a prévia; não publique novamente.');
+            }
+            $this->assertAnnualRemoteTarget();
+            $this->loadedFromAkaunting = true;
+            $this->action = $this->annualSource === null ? self::ACTION_CREATE : self::ACTION_UPDATE;
+            foreach ($this->annualFrraItems as $item) {
+                $this->setItem(
+                    itemId: (int) $item['item_id'],
+                    id: isset($item['id']) ? (int) $item['id'] : null,
+                    name: $item['name'],
+                    description: $item['description'],
+                    price: (float) $item['total'],
+                );
+            }
+            if ($this->annualSource !== null) {
+                $this->setNote('Histórico da fatura acumuladora', (string) ($this->annualSource['notes'] ?? ''));
+            }
+        } else {
+            $this->somaItensExtras();
+        }
         $this->populateProducaoCooperativistaWithDefault();
         parent::save();
         $cooperado = $this->getCooperado();
@@ -388,18 +615,11 @@ class ProducaoCooperativista extends ADocument
                 code: 'bruto',
                 name: 'Bruto produção',
                 price: $values->getBruto()
-            )
-            ->setTaxes()
-            ->coletaInvoiceNaoPago();
+            );
+        $this->setTaxes();
+        $this->coletaInvoiceNaoPago();
         if (strlen($cooperado->getTaxNumber()) <= 11) {
-            if ($this->dates->getDataPagamento()->format('m') === '12') {
-                $this->setItem(
-                    code: 'frra',
-                    name: 'FRRA',
-                    description: sprintf('Referente ao ano/mês: %s', $this->dates->getInicio()->format('Y-m')),
-                    price: $values->getFrra()
-                );
-            } else {
+            if (!$this->isAnnualSettlement()) {
                 $this->setNote('FRRA', $this->numberFormatter->format($values->getFrra()));
             }
             $this

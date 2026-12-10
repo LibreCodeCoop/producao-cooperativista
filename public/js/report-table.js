@@ -63,7 +63,7 @@
 
     const MONEY_COLUMNS = new Set([
         'base_producao', 'bruto', 'liquido', 'auxilio', 'frra', 'inss',
-        'irpf', 'base_irpf', 'liquid_discount',
+        'irpf', 'base_irpf', 'liquid_discount', 'frra_pagamento', 'base_tributavel', 'capital_social',
     ]);
     const brl = new Intl.NumberFormat('pt-BR', {
         style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2,
@@ -106,10 +106,11 @@
 
     const FINANCIAL_FACT_FIELDS = [
         ['Base da produção', 'base_producao'], ['Auxílio', 'auxilio'],
-        ['FRRA', 'frra'], ['Bruto', 'bruto'], ['INSS', 'inss'],
+        ['FRRA mensal', 'frra'], ['FRRA liberado', 'frra_pagamento'], ['Bruto', 'bruto'],
+        ['Base tributável', 'base_tributavel'], ['INSS', 'inss'],
         ['Base IRPF', 'base_irpf'], ['IRPF', 'irpf'],
         ['Desconto líquido', 'liquid_discount'],
-        ['Adiantamentos', 'adiantamento'], ['Líquido', 'liquido'],
+        ['Adiantamentos', 'adiantamento'], ['Capital social', 'capital_social'], ['Líquido', 'liquido'],
     ];
 
     function financialFacts(record, sourceOnly = false) {

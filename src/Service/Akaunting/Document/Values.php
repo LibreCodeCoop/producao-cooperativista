@@ -75,6 +75,11 @@ class Values
     private ?float $liquidDiscount = 0;
     private ?array $adiantamento = [];
     private bool $lockFrra = false;
+    private float $annualFrraPayment = 0.0;
+    private float $capitalSocialDeduction = 0.0;
+    private ?int $settlementTaxYear = null;
+    private ?int $settlementTaxMonth = null;
+    private string $annualFrraRevision = '';
     private const int STATUS_NEED_TO_UPDATE = 0;
     private const int STATUS_UPDATING = 1;
     private const int STATUS_UPDATED = 2;
@@ -157,6 +162,11 @@ class Values
                 12,
             );
         }
+        $liquido = bcsub(
+            bcadd($liquido, DecimalAllocation::decimal($this->annualFrraPayment), 12),
+            DecimalAllocation::decimal($this->capitalSocialDeduction),
+            12,
+        );
         $this->setLiquido(self::brl((float) $liquido));
         $this->setUpdated();
     }
@@ -180,7 +190,7 @@ class Values
      */
     public function setBaseProducao(float $baseProducao, bool $reset = true): self
     {
-        if ($baseProducao !== $this->baseProducao) {
+        if ($reset || $baseProducao !== $this->baseProducao) {
             $this->updated = self::STATUS_NEED_TO_UPDATE;
         }
         $this->baseProducao = $baseProducao;
@@ -200,20 +210,45 @@ class Values
         return $this;
     }
 
+    /**
+     * Release of already retained reserves is remuneration, not a new rateio
+     * base. Keep auxílio and the monthly 1/12 reserve unchanged.
+     */
+    public function applyAnnualFrra(
+        float $payment,
+        float $capitalDeduction,
+        \DateTime $paymentDate,
+        string $sourceRevision
+    ): void {
+        $this->annualFrraPayment = self::brl($payment);
+        $this->capitalSocialDeduction = self::brl($capitalDeduction);
+        $this->settlementTaxYear = (int) $paymentDate->format('Y');
+        $this->settlementTaxMonth = (int) $paymentDate->format('m');
+        $this->annualFrraRevision = $sourceRevision;
+        $this->updated = self::STATUS_NEED_TO_UPDATE;
+        $this->calculaImpostos();
+    }
+
+    public function getTaxableGross(): float
+    {
+        return self::brl($this->getBruto() + $this->annualFrraPayment);
+    }
+
     public function calculaImpostos(): void
     {
         if (strlen($this->cooperado->getTaxNumber()) > 11) {
             return;
         }
-        $inss = new INSS($this->anoFiscal);
+        $inss = new INSS($this->settlementTaxYear ?? $this->anoFiscal);
         $irpf = new IRPF(
-            $this->anoFiscal,
-            $this->mes
+            $this->settlementTaxYear ?? $this->anoFiscal,
+            $this->settlementTaxMonth ?? $this->mes
         );
 
-        $this->setInss(self::brl($inss->calcula($this->getBruto())));
+        $taxableGross = $this->getTaxableGross();
+        $this->setInss(self::brl($inss->calcula($taxableGross)));
         $this->setBaseIrpf(self::brl($irpf->calculaBase(
-            $this->getBruto(),
+            $taxableGross,
             $this->getInss(),
             $this->getCooperado()->getDependentes(),
         )));
@@ -234,6 +269,14 @@ class Values
             'document_number' => $this->getDocumentNumber(),
             'peso' => $cooperado->getWeight(),
             'frra' => $this->getFrra(),
+            ...($this->annualFrraRevision !== '' ? [
+                'frra_pagamento' => $this->annualFrraPayment,
+                'capital_social' => $this->capitalSocialDeduction,
+                'base_tributavel' => $this->getTaxableGross(),
+                'ano_tributario' => $this->settlementTaxYear ?? $this->anoFiscal,
+                'mes_tributario' => $this->settlementTaxMonth ?? $this->mes,
+                'frra_revisao' => $this->annualFrraRevision,
+            ] : []),
             'liquid_discount' => $this->getLiquidDiscount(),
             'inss' => $this->getInss(),
             'irpf' => $this->getIrpf(),

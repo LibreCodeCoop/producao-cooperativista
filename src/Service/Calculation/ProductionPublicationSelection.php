@@ -71,6 +71,10 @@ final readonly class ProductionPublicationSelection
                 'weight' => DecimalAllocation::decimal($member->getWeight()),
                 'dependents' => (int) $member->getDependentes(),
                 'document' => (string) $values['document_number'],
+                'annual_frra' => DecimalAllocation::decimal($values['frra_pagamento'] ?? 0),
+                'capital_social' => DecimalAllocation::decimal($values['capital_social'] ?? 0),
+                'taxable_gross' => DecimalAllocation::decimal($values['base_tributavel'] ?? $values['bruto']),
+                'annual_frra_revision' => (string) ($values['frra_revisao'] ?? ''),
             ];
         }
         ksort($fingerprint, SORT_NUMERIC);

@@ -96,6 +96,8 @@ class Producao extends AbstractController
                     $adiantamento = json_encode($array['adiantamento']);
                 }
                 $array['adiantamento'] = $adiantamento;
+                // The fingerprint belongs to the review contract, not to the user-facing report.
+                unset($array['frra_revisao']);
                 $taxNumber = $cooperado->getTaxNumber();
                 $array['kimai_user_id'] = $snapshot['ids'][$taxNumber];
                 $array['explanations'] = $this->valueExplanations->describe(

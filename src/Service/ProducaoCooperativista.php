@@ -32,6 +32,7 @@ use App\Provider\Akaunting\Request;
 use App\Service\Calculation\CustomerCostAllocator;
 use App\Service\Calculation\IncomeAppropriationLedger;
 use App\Service\Calculation\WeightedAllocator;
+use App\Service\Calculation\DecimalAllocation;
 use App\Service\Calculation\ProductionDistributionPlanner;
 use App\Service\Import\SourcePipeline;
 use App\Service\Cooperative\ProfileRegistry;
@@ -502,6 +503,9 @@ class ProducaoCooperativista
         $this->distribuiProducao();
         $this->atualizaDescontosLiquido();
         $this->atualizaAdiantamentos();
+        foreach ($this->cooperado as $cooperado) {
+            $cooperado->getProducaoCooperativista()->applyAnnualFrra();
+        }
         $this->logger->debug('Produção calculada para {total} cooperados.', ['total' => count($this->cooperado)]);
         return $this->cooperado;
     }
@@ -541,7 +545,7 @@ class ProducaoCooperativista
     private function distribuiSobras(): void
     {
         $aDistribuir = $this->getTotalSobrasDoMes() + $this->getTotalSobrasDistribuidasNoMes();
-        if ($aDistribuir === 0.0) {
+        if (DecimalAllocation::cents($aDistribuir) === 0) {
             return;
         }
 
