@@ -56,6 +56,9 @@ final class AnnualFrraSettlement
             ))) || ($compensation && $amount >= 0)) {
                 throw new DomainException('Item de FRRA sem identificação ou com sinal inválido.');
             }
+            if ($reserve) {
+                $label = preg_replace('/^Referente ao ano\/mês:\s*/u', 'Referente ao ano/mês: ', $label) ?? $label;
+            }
             $key = ($reserve ? 'reserve:' : 'compensation:') . $label;
             if (isset($seen[$key])) {
                 throw new DomainException('Itens de FRRA duplicados; confira a competência antes de fechar.');

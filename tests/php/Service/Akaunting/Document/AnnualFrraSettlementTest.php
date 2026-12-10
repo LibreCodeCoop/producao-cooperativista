@@ -58,6 +58,40 @@ final class AnnualFrraSettlementTest extends TestCase
         AnnualFrraSettlement::prepare([$item, $item], 27, '2026-11', 1000.0);
     }
 
+    public function testCurrentReserveWithExtraWhitespaceIsReplacedWithoutDuplication(): void
+    {
+        $item = ['id' => 17, 'item_id' => 27, 'name' => 'FRRA', 'description' => 'Referente ao ano/mês:  2026-11', 'total' => 900.0];
+        $result = AnnualFrraSettlement::prepare([$item], 27, '2026-11', 1000.0);
+
+        self::assertSame(100000, $result['cents']);
+        self::assertCount(1, $result['items']);
+        self::assertSame(17, $result['items'][0]['id']);
+        self::assertSame('Referente ao ano/mês: 2026-11', $result['items'][0]['description']);
+    }
+
+    public function testReserveWhitespaceVariantsCannotBypassDuplicateDetection(): void
+    {
+        $item = ['item_id' => 27, 'name' => 'FRRA', 'description' => 'Referente ao ano/mês: 2026-10', 'total' => 500.0];
+        $variant = [...$item, 'description' => 'Referente ao ano/mês:  2026-10'];
+
+        $this->expectException(DomainException::class);
+        AnnualFrraSettlement::prepare([$item, $variant], 27, '2026-11', 1000.0);
+    }
+
+    public function testSeparateComplementIdentifiersArePreserved(): void
+    {
+        $base = ['item_id' => 27, 'name' => 'FRRA', 'description' => 'Referente ao ano/mês: 2026-10', 'total' => 500.0];
+        $items = [
+            $base,
+            [...$base, 'description' => 'Referente ao ano/mês:  2026-10. Complemento de FRRA #1', 'total' => 100.0],
+            [...$base, 'description' => 'Referente ao ano/mês: 2026-10. Complemento de FRRA #2', 'total' => 200.0],
+        ];
+
+        $result = AnnualFrraSettlement::prepare($items, 27, '2026-11', 1000.0);
+        self::assertSame(180000, $result['cents']);
+        self::assertCount(4, $result['items']);
+    }
+
     public function testAggregatedReserveWithoutCompetenceIsRejected(): void
     {
         $this->expectException(DomainException::class);
