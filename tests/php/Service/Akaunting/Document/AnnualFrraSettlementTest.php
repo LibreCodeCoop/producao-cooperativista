@@ -68,7 +68,7 @@ final class AnnualFrraSettlementTest extends TestCase
 
     public function testExistingTaxEngineUsesAnnualRemunerationWithoutChangingRateio(): void
     {
-        $member = (new ReflectionClass(Cooperado::class))->newInstanceWithoutConstructor();
+        $member = new ReflectionClass(Cooperado::class)->newInstanceWithoutConstructor();
         $member->setTaxNumber('00011122233')->setDependentes(0);
         $values = new Values(2026, 10, $member);
         $values->setBaseProducao(12000.0);
