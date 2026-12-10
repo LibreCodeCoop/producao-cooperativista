@@ -58,7 +58,12 @@ final class WeightedAllocator
      */
     public function allocate(float $eligibleAmount, array $weights, string $context): array
     {
-        if (!is_finite($eligibleAmount) || $eligibleAmount < 0) {
+        if (!is_finite($eligibleAmount)) {
+            throw new DomainException(sprintf('%s: capital elegível para distribuição inválido.', $context));
+        }
+        // Validate the same payable cents used by DecimalAllocation.
+        $eligibleCents = DecimalAllocation::cents($eligibleAmount);
+        if ($eligibleCents < 0) {
             throw new DomainException(sprintf('%s: capital elegível para distribuição inválido.', $context));
         }
 
@@ -73,7 +78,7 @@ final class WeightedAllocator
         if (!is_finite($totalWeight)) {
             throw new DomainException(sprintf('%s: soma dos pesos inválida.', $context));
         }
-        if ($eligibleAmount > 0 && $totalWeight <= 0) {
+        if ($eligibleCents > 0 && $totalWeight <= 0) {
             throw new DomainException(sprintf(
                 '%s: existem valores elegíveis, mas não há horas ponderadas para distribuí-los.',
                 $context

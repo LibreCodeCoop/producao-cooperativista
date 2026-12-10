@@ -86,6 +86,31 @@ final class WeightedAllocatorTest extends TestCase
         $this->allocator->allocate(-100, ['a' => 1.0], 'Cliente 1');
     }
 
+    public function testSubCentNegativeSurplusIsZeroAtPayableBoundary(): void
+    {
+        $residue = -5.347828846424818e-10;
+        self::assertSame(['a' => 0.0, 'b' => 0.0], $this->allocator->allocate($residue, ['a' => 1.0, 'b' => 2.0], 'Distribuição de sobras'));
+    }
+
+    public function testSubCentPositiveSurplusDoesNotRequireHours(): void
+    {
+        self::assertSame([], $this->allocator->allocate(0.004, [], 'Distribuição de sobras'));
+    }
+
+    public function testHalfCentDeficitRoundsToNegativeCentAndRemainsBlocked(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('capital elegível');
+        $this->allocator->allocate(-0.005, ['a' => 1.0], 'Distribuição de sobras');
+    }
+
+    public function testRealCentDeficitRemainsBlocked(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('capital elegível');
+        $this->allocator->allocate(-0.01, ['a' => 1.0], 'Distribuição de sobras');
+    }
+
     public function testDoesNotAllocateZeroToUnidentifiedCooperado(): void
     {
         $this->assertSame([], $this->allocator->allocate(0, [], 'Sem produção'));
