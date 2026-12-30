@@ -17,16 +17,16 @@ updates:
       - /vendor-bin/*
     patterns: ["*"]
     multi-ecosystem-group: all-dependencies
+    ignore:
+      # Psalm 7 adds taint and unused-code findings to review in the application code.
+      # Remove this once they are fixed.
+      - dependency-name: "vimeo/psalm"
+        versions: [">=7"]
 
   - package-ecosystem: npm
     directory: /
     patterns: ["*"]
     multi-ecosystem-group: all-dependencies
-    ignore:
-      # Stylelint 18 is incompatible with stylelint-config-recommended-scss 17.x.
-      # Revisit this when the upstream SCSS preset supports Stylelint 18.
-      - dependency-name: "stylelint"
-        versions: ["18.x"]
 
   - package-ecosystem: github-actions
     directory: /
