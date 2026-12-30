@@ -11,9 +11,9 @@
     "scss:lint:fix": "stylelint \"resources/scss/**/*.scss\" --fix"
   },
   "devDependencies": {
-    "prettier": "3.9.10",
-    "sass": "1.108.1",
+    "prettier": "3.10.3",
+    "sass": "2.3.0",
     "stylelint": "17.16.0",
-    "stylelint-config-recommended-scss": "17.0.1"
+    "stylelint-config-recommended-scss": "18.0.0"
   }
 }
