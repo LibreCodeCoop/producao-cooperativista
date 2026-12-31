@@ -22,7 +22,7 @@
         "php"
       ],
       "groupName": "PHP Docker runtime",
-      "allowedVersions": "<8.6"
+      "allowedVersions": "/^8\\.5(?:\\.[0-9]+)?-fpm$/"
     },
     {
       "description": "The Dockerfile COPY --from reference is not updated reliably by Dependabot.",
