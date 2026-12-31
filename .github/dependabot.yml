@@ -2,6 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 version: 2
+
+multi-ecosystem-groups:
+  all-dependencies:
+    schedule:
+      interval: daily
+
 updates:
   # The root application and each isolated vendor-bin tool have independent
   # composer.json/composer.lock files, and all must be updated.
@@ -9,42 +15,28 @@ updates:
     directories:
       - /
       - /vendor-bin/*
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 10
-    groups:
-      symfony:
-        patterns:
-          - "symfony/*"
-        update-types:
-          - minor
-          - patch
-      doctrine:
-        patterns:
-          - "doctrine/*"
-        update-types:
-          - minor
-          - patch
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
+    ignore:
+      # Psalm 7 adds taint and unused-code findings to review in the application code.
+      # Remove this once they are fixed.
+      - dependency-name: "vimeo/psalm"
+        versions: [">=7"]
 
   - package-ecosystem: npm
     directory: /
-    schedule:
-      interval: weekly
-    ignore:
-      # Stylelint 18 is incompatible with stylelint-config-recommended-scss 17.x.
-      # Revisit this when the upstream SCSS preset supports Stylelint 18.
-      - dependency-name: "stylelint"
-        versions: ["18.x"]
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
 
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
 
   - package-ecosystem: docker-compose
     directory: /
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
 
   # Dockerfile ARG/PHP version and COPY --from are handled by Renovate.
   # Do not enable the Dockerfile ecosystem here or both bots will overlap.
