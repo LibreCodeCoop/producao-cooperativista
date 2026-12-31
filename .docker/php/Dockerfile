@@ -1,5 +1,5 @@
 # Keep the complete image reference together so Renovate can update it atomically.
-ARG PHP_IMAGE=php:8.5-fpm
+ARG PHP_IMAGE=php:8.5-fpm@sha256:e4a0ce80fc551507e3cd4181d23bb29f6fcc7dd1e03421126abe57a5603320a2
 FROM ${PHP_IMAGE}
 
 RUN apt-get update \
