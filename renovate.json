@@ -14,14 +14,15 @@
   "prConcurrentLimit": 5,
   "packageRules": [
     {
-      "description": "PHP runtime upgrades must pass all compatibility checks before manual review.",
+      "description": "PHP runtime upgrades must pass all compatibility checks before manual review. PHP 8.6 waits for Xdebug and Psalm to support it.",
       "matchManagers": [
         "dockerfile"
       ],
       "matchPackageNames": [
         "php"
       ],
-      "groupName": "PHP Docker runtime"
+      "groupName": "PHP Docker runtime",
+      "allowedVersions": "<8.6"
     },
     {
       "description": "The Dockerfile COPY --from reference is not updated reliably by Dependabot.",
