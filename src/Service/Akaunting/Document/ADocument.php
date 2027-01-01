@@ -559,11 +559,11 @@ abstract class ADocument
             $property = $this->camelize($property);
             $methodName = 'set' . ucfirst($property);
             if (method_exists($this, $methodName)) {
-                $this->$methodName($value);
+                $this->{$methodName}($value);
                 continue;
             }
             if (property_exists($this, $property)) {
-                $this->$methodName($value);
+                $this->{$methodName}($value);
             }
         }
         $document = $this->documents->fromArray($remote);

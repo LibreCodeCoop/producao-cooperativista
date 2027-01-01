@@ -36,7 +36,7 @@ final class FailureGuideTest extends TestCase
         yield ['Environment variable AKAUNTING_PRODUCAO_COOPERATIVISTA_ITEM_IDS must contain valid JSON.', 'CONFIG_JSON'];
         yield ['Could not resolve host: akaunting.nginx', 'SERVICO_INACESSIVEL'];
         yield ['Warning: Undefined array key "data"', 'API_RESPOSTA'];
-        yield ['Cannot assign string to property App\\Entity\\Akaunting\\Contacts::$taxNumber', 'CONTACT_MAPPING'];
+        yield ['Cannot assign string to property ' . \App\Entity\Akaunting\Contacts::class . '::$taxNumber', 'CONTACT_MAPPING'];
         yield ['The table with name "users" already exists', 'SCHEMA_DIVERGENTE'];
         yield ['Warning: Cannot modify header information - headers already sent', 'SSE_CABECALHOS'];
         yield ['Sem transações', 'SEM_MOVIMENTOS'];

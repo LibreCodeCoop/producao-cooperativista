@@ -38,9 +38,9 @@ trait MagicGetterSetterTrait
             throw new \LogicException(sprintf('Cannot set non existing property %s->%s = %s.', $this::class, $name, var_export($arguments, true)));
         }
         if ($matches['type'] === 'get') {
-            return $this->$property;
+            return $this->{$property};
         }
-        $this->$property = $arguments[0] ?? null;
+        $this->{$property} = $arguments[0] ?? null;
         return $this;
     }
 }
