@@ -105,15 +105,15 @@ class Values
             if ($this->updated === self::STATUS_NEED_TO_UPDATE) {
                 $this->calculaLiquido();
             }
-            return $this->$property;
+            return $this->{$property};
         }
-        if (isset($this->$property) && $this->$property === $arguments[0]) {
+        if (isset($this->{$property}) && $this->{$property} === $arguments[0]) {
             return $this;
         }
         if ($this->updated !== self::STATUS_UPDATING) {
             $this->updated = self::STATUS_NEED_TO_UPDATE;
         }
-        $this->$property = $arguments[0] ?? null;
+        $this->{$property} = $arguments[0] ?? null;
         return $this;
     }
 
